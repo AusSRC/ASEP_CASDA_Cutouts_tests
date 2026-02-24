@@ -1,0 +1,25 @@
+[project]
+name = "astrocut-tests"
+version = "0.1.0"
+description = ""
+authors = [
+    {name = "Charles Weiss",email = "cweiss1995@gmail.com"}
+]
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "astrocut (>=1.2.0,<2.0.0)",
+    "spectral-cube (>=0.6.7,<0.7.0)"
+]
+
+[tool.poetry]
+packages = [{include = "astrocut_tests", from = "src"}]
+
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"
+
+[dependency-groups]
+dev = [
+    "notebook (>=7.5.3,<8.0.0)"
+]
