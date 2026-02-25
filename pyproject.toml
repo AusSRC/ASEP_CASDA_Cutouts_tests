@@ -1,5 +1,5 @@
 [project]
-name = "astrocut-tests"
+name = "cutouts"
 version = "0.1.0"
 description = ""
 authors = [
@@ -13,7 +13,7 @@ dependencies = [
 ]
 
 [tool.poetry]
-packages = [{include = "astrocut_tests", from = "src"}]
+packages = [{include = "cutouts", from = "src"}]
 
 [build-system]
 requires = ["poetry-core>=2.0.0,<3.0.0"]
