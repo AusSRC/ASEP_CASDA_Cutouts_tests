@@ -10,8 +10,9 @@ RUN apt-get update \
      && rm -rf /var/lib/apt/lists/*
 
 # Clone and build Montage
-RUN git clone https://github.com/Caltech-IPAC/Montage.git /montage && \
+RUN git clone https://github.com/cweiss95/Montage.git /montage && \
     cd /montage && \
+    git checkout develop && \
     make
 
 # Stage 2: Runtime image with only the compiled binaries
@@ -22,6 +23,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends \
        curl \
        libcurl4 \
+       libgomp1 \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 

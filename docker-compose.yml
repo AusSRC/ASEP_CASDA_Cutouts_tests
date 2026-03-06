@@ -1,11 +1,11 @@
-version: '3.8'
-
 services:
   montage:
-    image: montage-image
+    build: .
     container_name: montage-container
     volumes:
       - .:/workspace
+      - C:\Users\wei138\repos\cutouts\data:/data:ro
+      - C:\Users\wei138\repos\cutouts\data\out:/out
     working_dir: /workspace
     stdin_open: true
     tty: true
