@@ -1,7 +1,6 @@
 services:
   montage:
     build: .
-    container_name: montage-container
     volumes:
       - .:/workspace
       - C:\Users\wei138\repos\cutouts\data:/data:ro

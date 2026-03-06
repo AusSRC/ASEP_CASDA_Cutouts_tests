@@ -10,7 +10,7 @@ RUN apt-get update \
      && rm -rf /var/lib/apt/lists/*
 
 # Clone and build Montage
-RUN git clone https://github.com/cweiss95/Montage.git /montage && \
+RUN git clone https://github.com/csiro-rds/Montage.git /montage && \
     cd /montage && \
     git checkout develop && \
     make
@@ -24,11 +24,16 @@ RUN apt-get update \
        curl \
        libcurl4 \
        libgomp1 \
+       python3 \
+       python3-pip \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy compiled Montage binaries from builder stage
 COPY --from=builder /montage/bin /montage/bin
+
+# Copy python scripts from repo
+COPY src/cutouts /app/cutouts
 
 # Add Montage to PATH
 ENV PATH=/montage/bin:$PATH
