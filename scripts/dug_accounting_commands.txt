@@ -1,0 +1,1 @@
+sacct --format=JobId,JobName,AllocCPUS,AllocNodes,CPUTime,Elapsed,NCPUS,MaxRSS,Start,End --unit M 

@@ -29,8 +29,17 @@ RUN apt-get update \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
+# Install Poetry
+RUN pip install --no-cache-dir poetry
+
 # Copy compiled Montage binaries from builder stage
 COPY --from=builder /montage/bin /montage/bin
+
+# Copy pyproject.toml and poetry.lock for dependency installation
+COPY pyproject.toml poetry.lock /app/
+
+# Install Python dependencies with Poetry
+RUN cd /app && poetry install --no-cache
 
 # Copy python scripts from repo
 COPY src/cutouts /app/cutouts

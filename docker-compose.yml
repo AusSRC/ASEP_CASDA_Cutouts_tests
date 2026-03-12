@@ -2,10 +2,9 @@ services:
   montage:
     build: .
     volumes:
-      - .:/workspace
-      - C:\Users\wei138\repos\cutouts\data:/data:ro
-      - C:\Users\wei138\repos\cutouts\data\out:/out
-    working_dir: /workspace
+      - C:\Users\wei138\repos\cutouts\data:/app/data:ro
+      - C:\Users\wei138\repos\cutouts\data\out:/app/out
+    working_dir: /app
     stdin_open: true
     tty: true
     command: /bin/bash
