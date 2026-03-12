@@ -26,11 +26,18 @@ RUN apt-get update \
        libgomp1 \
        python3 \
        python3-pip \
+       pipx \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Poetry
-RUN pip install --no-cache-dir poetry
+RUN pipx install poetry
+
+# Make pipx-installed tools available in subsequent layers
+ENV PATH="/root/.local/bin:$PATH"
+
+# Create the virtualenv inside /app so it can be used at runtime
+ENV POETRY_VIRTUALENVS_IN_PROJECT=true
 
 # Copy compiled Montage binaries from builder stage
 COPY --from=builder /montage/bin /montage/bin
@@ -39,13 +46,13 @@ COPY --from=builder /montage/bin /montage/bin
 COPY pyproject.toml poetry.lock /app/
 
 # Install Python dependencies with Poetry
-RUN cd /app && poetry install --no-cache
+RUN cd /app && poetry install --no-cache --no-root
 
 # Copy python scripts from repo
 COPY src/cutouts /app/cutouts
 
-# Add Montage to PATH
-ENV PATH=/montage/bin:$PATH
+# Use Poetry virtualenv Python by default and keep Montage in PATH
+ENV PATH="/app/.venv/bin:/montage/bin:/root/.local/bin:$PATH"
 
 WORKDIR /workspace
 

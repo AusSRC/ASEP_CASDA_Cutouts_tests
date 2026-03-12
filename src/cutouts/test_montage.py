@@ -6,22 +6,27 @@ This script tests the mSubCube C process from the Montage package,
 which creates a cutout from a FITS image file.
 
 Usage:
-    python test_montage.py <input_file> <output_file>
+    python test_montage.py <input_file> <output_file> <percentage>
 """
 
 import argparse
 import subprocess
 import sys
+import math
+import time
 from pathlib import Path
 
+from astropy.io import fits
 
-def test_montage_subcube(input_file: str, output_file: str) -> int:
+
+def test_montage_subcube(input_file: str, output_file: str, percentage: float) -> int:
     """
     Test the mSubCube process by creating a cutout of an input FITS file.
 
     Args:
         input_file: Path to the input FITS file
         output_file: Path to the output FITS file
+        percentage: Percentage of the input file to include in the cutout (0-100)
 
     Returns:
         Exit code from mSubCube process (0 for success)
@@ -29,6 +34,7 @@ def test_montage_subcube(input_file: str, output_file: str) -> int:
     Raises:
         FileNotFoundError: If input file does not exist
         RuntimeError: If mSubCube process fails
+        ValueError: If percentage is invalid or dimensions cannot be read
     """
     input_path = Path(input_file)
     output_path = Path(output_file)
@@ -37,24 +43,57 @@ def test_montage_subcube(input_file: str, output_file: str) -> int:
     if not input_path.exists():
         raise FileNotFoundError(f"Input file not found: {input_file}")
 
+    # Validate percentage
+    if not 0 < percentage <= 100:
+        raise ValueError(f"Percentage must be between 0 and 100, got {percentage}")
+
+    # Read only the header to get dimensions (not the full file)
+    print(f"Reading FITS header from: {input_file}")
+    with fits.open(input_path, memmap=True) as hdul:
+        header = hdul[0].header
+        # Get the dimensions from the header
+        # NAXIS1 is the x-dimension, NAXIS2 is the y-dimension
+        naxis1 = header.get("NAXIS1")
+        naxis2 = header.get("NAXIS2")
+
+    if naxis1 is None or naxis2 is None:
+        raise ValueError(
+            f"Could not read NAXIS1 ({naxis1}) or NAXIS2 ({naxis2}) from FITS header"
+        )
+
+    # Calculate cutout dimensions based on percentage
+    cutout_x = int(math.sqrt(percentage / 100.0) * naxis1)
+    cutout_y = int(math.sqrt(percentage / 100.0) * naxis2)
+
+    print(f"FITS file dimensions: {naxis1} x {naxis2} pixels")
+    print(f"Cutout percentage: {percentage}%")
+    print(f"Cutout dimensions: {cutout_x} x {cutout_y} pixels")
     print(f"Testing mSubCube with input: {input_file}")
     print(f"Output file will be: {output_file}")
 
     # Call mSubCube to create a cutout
     # mSubCube takes the input file, output file, and cutout parameters
-    # Using default/simple parameters for testing
+    # Starting at (1, 1) and extending to the calculated dimensions
     cmd = [
         "mSubCube",
-        "-p", # Use the Pixel Mode
+        "-p",  # Use Pixel Mode
         str(input_path),
         str(output_path),
-        "1", "1", "1000", "1000" # xStartPixel, yStartPixel, xPix Size, yPix Size
+        "1",  # xStartPixel
+        "1",  # yStartPixel
+        str(cutout_x),  # xPixSize
+        str(cutout_y),  # yPixSize
     ]
 
     try:
         print(f"Running command: {' '.join(cmd)}")
+        start_time = time.time()
         result = subprocess.run(cmd, check=True, capture_output=True, text=True)
+        end_time = time.time()
+        elapsed_time = end_time - start_time
+        
         print("mSubCube executed successfully!")
+        print(f"Execution time: {elapsed_time:.3f} seconds ({elapsed_time/60:.3f} minutes)")
         print(f"Output:\n{result.stdout}")
         if result.stderr:
             print(f"Stderr:\n{result.stderr}")
@@ -83,11 +122,16 @@ def main():
         "output_file",
         help="Path to the output FITS file (cutout)",
     )
+    parser.add_argument(
+        "percentage",
+        type=float,
+        help="Percentage of the input file to include in the cutout (0-100)",
+    )
 
     args = parser.parse_args()
 
     try:
-        exit_code = test_montage_subcube(args.input_file, args.output_file)
+        exit_code = test_montage_subcube(args.input_file, args.output_file, args.percentage)
         print(f"\nTest completed successfully (exit code: {exit_code})")
         return 0
     except Exception as e:
