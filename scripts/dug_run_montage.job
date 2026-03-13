@@ -1,5 +1,6 @@
 #!/bin/bash
-#rj queue=aussrc priority=50 runtime=0.1 features=knl
+#rj queue=aussrc priority=50 features=knl
 
 echo "hello world"
-singularity exec --bind ../datafiles asep_cutous_v1.0.0.sif ls /data
+module add singularity
+singularity exec --bind ../datafiles:/data montage_test.sif python /app/cutouts/test_montage.py /data/RACS-MID1_2124+28_25arcsec.fits /data/test_out.fits 50

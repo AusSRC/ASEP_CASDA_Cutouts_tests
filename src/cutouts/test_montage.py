@@ -6,7 +6,7 @@ This script tests the mSubCube C process from the Montage package,
 which creates a cutout from a FITS image file.
 
 Usage:
-    python test_montage.py <input_file> <output_file> <percentage>
+    python test_montage.py <input_file> <output_file> <percentage> [--position {start,middle,end}]
 """
 
 import argparse
@@ -19,7 +19,12 @@ from pathlib import Path
 from astropy.io import fits
 
 
-def test_montage_subcube(input_file: str, output_file: str, percentage: float) -> int:
+def test_montage_subcube(
+    input_file: str,
+    output_file: str,
+    percentage: float,
+    position: str = "start",
+) -> int:
     """
     Test the mSubCube process by creating a cutout of an input FITS file.
 
@@ -27,6 +32,7 @@ def test_montage_subcube(input_file: str, output_file: str, percentage: float) -
         input_file: Path to the input FITS file
         output_file: Path to the output FITS file
         percentage: Percentage of the input file to include in the cutout (0-100)
+        position: Where the cutout is taken from: start, middle, or end
 
     Returns:
         Exit code from mSubCube process (0 for success)
@@ -34,7 +40,8 @@ def test_montage_subcube(input_file: str, output_file: str, percentage: float) -
     Raises:
         FileNotFoundError: If input file does not exist
         RuntimeError: If mSubCube process fails
-        ValueError: If percentage is invalid or dimensions cannot be read
+        ValueError: If percentage is invalid, dimensions cannot be read,
+            or position is invalid
     """
     input_path = Path(input_file)
     output_path = Path(output_file)
@@ -46,6 +53,13 @@ def test_montage_subcube(input_file: str, output_file: str, percentage: float) -
     # Validate percentage
     if not 0 < percentage <= 100:
         raise ValueError(f"Percentage must be between 0 and 100, got {percentage}")
+
+    # Validate position
+    position = position.lower()
+    if position not in {"start", "middle", "end"}:
+        raise ValueError(
+            f"Position must be one of 'start', 'middle', or 'end', got '{position}'"
+        )
 
     # Read only the header to get dimensions (not the full file)
     print(f"Reading FITS header from: {input_file}")
@@ -68,8 +82,21 @@ def test_montage_subcube(input_file: str, output_file: str, percentage: float) -
     print(f"FITS file dimensions: {naxis1} x {naxis2} pixels")
     print(f"Cutout percentage: {percentage}%")
     print(f"Cutout dimensions: {cutout_x} x {cutout_y} pixels")
+    print(f"Cutout position: {position}")
     print(f"Testing mSubCube with input: {input_file}")
     print(f"Output file will be: {output_file}")
+
+    if position == "start":
+        x_start = 1
+        y_start = 1
+    elif position == "end":
+        x_start = naxis1 - cutout_x + 1
+        y_start = naxis2 - cutout_y + 1
+    else:  # middle
+        x_start = (naxis1 - cutout_x) // 2 + 1
+        y_start = (naxis2 - cutout_y) // 2 + 1
+
+    print(f"Cutout starts at: ({x_start}, {y_start})")
 
     # Call mSubCube to create a cutout
     # mSubCube takes the input file, output file, and cutout parameters
@@ -79,8 +106,8 @@ def test_montage_subcube(input_file: str, output_file: str, percentage: float) -
         "-p",  # Use Pixel Mode
         str(input_path),
         str(output_path),
-        "1",  # xStartPixel
-        "1",  # yStartPixel
+        str(x_start),  # xStartPixel
+        str(y_start),  # yStartPixel
         str(cutout_x),  # xPixSize
         str(cutout_y),  # yPixSize
     ]
@@ -127,11 +154,25 @@ def main():
         type=float,
         help="Percentage of the input file to include in the cutout (0-100)",
     )
+    parser.add_argument(
+        "--position",
+        choices=["start", "middle", "end"],
+        default="start",
+        help=(
+            "Where to place the cutout in the source image: "
+            "'start' (top-left), 'middle' (centered), or 'end' (bottom-right)."
+        ),
+    )
 
     args = parser.parse_args()
 
     try:
-        exit_code = test_montage_subcube(args.input_file, args.output_file, args.percentage)
+        exit_code = test_montage_subcube(
+            args.input_file,
+            args.output_file,
+            args.percentage,
+            args.position,
+        )
         print(f"\nTest completed successfully (exit code: {exit_code})")
         return 0
     except Exception as e:
