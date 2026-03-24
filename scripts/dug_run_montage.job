@@ -1,5 +1,5 @@
 #!/bin/bash
-#rj queue=aussrc priority=50 features=knl
+#rj queue=aussrc priority=50 features=knl cpus=16 mem=4G
 
 echo "hello world"
 module add singularity
