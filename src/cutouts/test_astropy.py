@@ -18,14 +18,19 @@ import time
 
 import numpy as np
 from astropy.io import fits
+from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class FssSpec:
+    anon: bool = True
+    client_kwargs: dict[str, str] | None = None
 
 
 def build_fsspec_kwargs(endpoint_url: str | None = None) -> dict:
     """Build fsspec kwargs for remote URL access."""
-    fsspec_kwargs = {"anon": True}
-    if endpoint_url:
-        fsspec_kwargs["client_kwargs"] = {"endpoint_url": endpoint_url}
-    return fsspec_kwargs
+    fsspec = FssSpec(True, {"endpoint_url": endpoint_url}) if endpoint_url else FssSpec(True)
+    return fsspec.__dict__
+
 
 
 def get_axis_ranges(length: int, scale_factor: float, position: str) -> tuple[int, int, int]:

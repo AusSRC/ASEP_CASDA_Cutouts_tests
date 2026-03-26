@@ -8,14 +8,14 @@
       "program": "/app/src/cutouts/test_astropy.py",
       "console": "integratedTerminal",
       "cwd": "/app",
-      "python": "/opt/poetry-venvs/cutouts-py3.11/bin/python",
+      "python": "/app/.venv/bin/python",
       "args": [
         "s3://cutoutpublic/SB75060.fits",
-        "10",
+        "0.01",
         "--endpoint-url",
         "https://ingest.pawsey.org.au"
       ],
-      "justMyCode": false
+      "justMyCode": true
     }
   ]
 }

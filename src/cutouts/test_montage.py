@@ -14,7 +14,6 @@ Usage:
 import argparse
 import subprocess
 import sys
-import math
 import time
 from pathlib import Path
 

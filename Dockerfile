@@ -39,8 +39,7 @@ ENV PATH="/root/.local/bin:$PATH"
 # Keep the virtualenv outside the bind-mounted workspace so it survives
 # when the repository is mounted into the container for dev-container use.
 ENV POETRY_VIRTUALENVS_CREATE=true
-ENV POETRY_VIRTUALENVS_IN_PROJECT=false
-ENV POETRY_VIRTUALENVS_PATH=/opt/poetry-venvs
+ENV POETRY_VIRTUALENVS_IN_PROJECT=true
 
 # Copy compiled Montage binaries from builder stage
 COPY --from=builder /montage/bin /montage/bin
@@ -55,7 +54,7 @@ RUN cd /app && poetry install --no-cache --no-root
 COPY src/cutouts /app/cutouts
 
 # Use Poetry's virtualenv Python by default and keep Montage in PATH
-ENV PATH="/opt/poetry-venvs/cutouts-*/bin:/montage/bin:/root/.local/bin:$PATH"
+ENV PATH="/app/.venv/bin:/montage/bin:/root/.local/bin:$PATH"
 
 WORKDIR /app
 

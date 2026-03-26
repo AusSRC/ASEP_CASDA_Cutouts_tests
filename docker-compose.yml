@@ -3,7 +3,11 @@ services:
     build: .
     volumes:
       - .:/app
+      - cutouts_venv:/app/.venv
     working_dir: /app
     stdin_open: true
     tty: true
     command: /bin/bash
+
+volumes:
+  cutouts_venv:
