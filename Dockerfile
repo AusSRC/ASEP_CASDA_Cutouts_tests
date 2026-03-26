@@ -36,8 +36,11 @@ RUN pipx install poetry
 # Make pipx-installed tools available in subsequent layers
 ENV PATH="/root/.local/bin:$PATH"
 
-# Create the virtualenv inside /app so it can be used at runtime
-ENV POETRY_VIRTUALENVS_IN_PROJECT=true
+# Keep the virtualenv outside the bind-mounted workspace so it survives
+# when the repository is mounted into the container for dev-container use.
+ENV POETRY_VIRTUALENVS_CREATE=true
+ENV POETRY_VIRTUALENVS_IN_PROJECT=false
+ENV POETRY_VIRTUALENVS_PATH=/opt/poetry-venvs
 
 # Copy compiled Montage binaries from builder stage
 COPY --from=builder /montage/bin /montage/bin
@@ -51,10 +54,10 @@ RUN cd /app && poetry install --no-cache --no-root
 # Copy python scripts from repo
 COPY src/cutouts /app/cutouts
 
-# Use Poetry virtualenv Python by default and keep Montage in PATH
-ENV PATH="/app/.venv/bin:/montage/bin:/root/.local/bin:$PATH"
+# Use Poetry's virtualenv Python by default and keep Montage in PATH
+ENV PATH="/opt/poetry-venvs/cutouts-*/bin:/montage/bin:/root/.local/bin:$PATH"
 
-WORKDIR /workspace
+WORKDIR /app
 
 # Default to an interactive shell
 CMD ["/bin/bash"]

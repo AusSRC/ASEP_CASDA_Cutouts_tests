@@ -1,0 +1,26 @@
+{
+  "name": "cutouts-dev",
+  "dockerComposeFile": [
+    "../docker-compose.yml"
+  ],
+  "service": "cutouts",
+  "workspaceFolder": "/app",
+  "postCreateCommand": "poetry install --no-root",
+  "customizations": {
+    "vscode": {
+      "settings": {
+        "python.defaultInterpreterPath": "/opt/poetry-venvs/cutouts-py3.11/bin/python",
+        "python.analysis.extraPaths": [
+          "/app/src"
+        ],
+        "python.terminal.activateEnvironment": true
+      },
+      "extensions": [
+        "ms-python.python",
+        "ms-python.debugpy"
+      ]
+    }
+  },
+  "remoteUser": "root",
+  "shutdownAction": "stopCompose"
+}

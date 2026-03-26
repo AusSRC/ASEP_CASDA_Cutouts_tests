@@ -1,0 +1,7 @@
+{
+  "python.defaultInterpreterPath": "/opt/poetry-venvs/cutouts-py3.11/bin/python",
+  "python.analysis.extraPaths": [
+    "/app/src"
+  ],
+  "python.terminal.activateEnvironment": true
+}

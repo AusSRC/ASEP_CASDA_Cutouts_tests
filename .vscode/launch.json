@@ -1,0 +1,21 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug test_astropy.py",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "/app/src/cutouts/test_astropy.py",
+      "console": "integratedTerminal",
+      "cwd": "/app",
+      "python": "/opt/poetry-venvs/cutouts-py3.11/bin/python",
+      "args": [
+        "s3://cutoutpublic/SB75060.fits",
+        "10",
+        "--endpoint-url",
+        "https://ingest.pawsey.org.au"
+      ],
+      "justMyCode": false
+    }
+  ]
+}

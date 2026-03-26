@@ -3,7 +3,9 @@
 Test script for Montage mSubCube functionality.
 
 This script tests the mSubCube C process from the Montage package,
-which creates a cutout from a FITS image file.
+which creates a cutout from a FITS image file. The same percentage and
+position are applied to the spatial axes (NAXIS1, NAXIS2) and, when
+present, the spectral axis (NAXIS3) via mSubCube's -D3 flag.
 
 Usage:
     python test_montage.py <input_file> <output_file> <percentage> [--position {start,middle,end}]
@@ -31,8 +33,10 @@ def test_montage_subcube(
     Args:
         input_file: Path to the input FITS file
         output_file: Path to the output FITS file
-        percentage: Percentage of the input file to include in the cutout (0-100)
-        position: Where the cutout is taken from: start, middle, or end
+        percentage: Percentage of the input file to include in the cutout (0-100).
+            Applied uniformly to spatial axes and, when present, the spectral axis.
+        position: Where the cutout is taken from: start, middle, or end.
+            Applied uniformly to all axes.
 
     Returns:
         Exit code from mSubCube process (0 for success)
@@ -67,20 +71,35 @@ def test_montage_subcube(
         header = hdul[0].header
         # Get the dimensions from the header
         # NAXIS1 is the x-dimension, NAXIS2 is the y-dimension
+        # NAXIS3 is the spectral (frequency) dimension, present only in cubes
         naxis1 = header.get("NAXIS1")
         naxis2 = header.get("NAXIS2")
+        naxis3 = header.get("NAXIS3")
 
     if naxis1 is None or naxis2 is None:
         raise ValueError(
             f"Could not read NAXIS1 ({naxis1}) or NAXIS2 ({naxis2}) from FITS header"
         )
 
-    # Calculate cutout dimensions based on percentage
-    cutout_x = int(math.sqrt(percentage / 100.0) * naxis1)
-    cutout_y = int(math.sqrt(percentage / 100.0) * naxis2)
+    # Determine the number of axes to apply the percentage uniformly.
+    # The percentage is applied to the total volume/area of the cube/image,
+    # not to each dimension independently.
+    num_axes = 2  # NAXIS1 and NAXIS2 always present
+    if naxis3 is not None:
+        num_axes = 3
 
-    print(f"FITS file dimensions: {naxis1} x {naxis2} pixels")
-    print(f"Cutout percentage: {percentage}%")
+    # Calculate uniform scale factor across all axes.
+    # For 2D: scale_factor^2 = percentage/100 => scale_factor = sqrt(percentage/100)
+    # For 3D: scale_factor^3 = percentage/100 => scale_factor = cbrt(percentage/100)
+    scale_factor = (percentage / 100.0) ** (1.0 / num_axes)
+
+    # Calculate cutout dimensions based on percentage
+    cutout_x = int(scale_factor * naxis1)
+    cutout_y = int(scale_factor * naxis2)
+
+    naxis3_info = f" x {naxis3} channels" if naxis3 is not None else ""
+    print(f"FITS file dimensions: {naxis1} x {naxis2} pixels{naxis3_info}")
+    print(f"Cutout percentage: {percentage}% of total {'volume' if naxis3 is not None else 'area'}")
     print(f"Cutout dimensions: {cutout_x} x {cutout_y} pixels")
     print(f"Cutout position: {position}")
     print(f"Testing mSubCube with input: {input_file}")
@@ -98,12 +117,31 @@ def test_montage_subcube(
 
     print(f"Cutout starts at: ({x_start}, {y_start})")
 
-    # Call mSubCube to create a cutout
-    # mSubCube takes the input file, output file, and cutout parameters
-    # Starting at (1, 1) and extending to the calculated dimensions
-    cmd = [
-        "mSubCube",
-        "-p",  # Use Pixel Mode
+    # Calculate spectral (frequency) channel range when NAXIS3 is present.
+    # mSubCube uses a different convention for the spectral axis: -D3 takes a
+    # 1-indexed inclusive range string (e.g. "50:200") placed before the input
+    # file in the command, rather than the start+size pixel mode used spatially.
+    d3_constraint = None
+    if naxis3 is not None:
+        channel_count = max(1, int(scale_factor * naxis3))
+        if position == "start":
+            freq_start = 1
+        elif position == "end":
+            freq_start = naxis3 - channel_count + 1
+        else:  # middle
+            freq_start = (naxis3 - channel_count) // 2 + 1
+        freq_end = freq_start + channel_count - 1
+        d3_constraint = f"{freq_start}:{freq_end}"
+        print(f"Spectral channels: {naxis3} total, selecting {channel_count} ({d3_constraint})")
+
+    # Call mSubCube to create a cutout.
+    # -D3 must appear before the input file path in the command; it uses a
+    # 1-indexed inclusive range string rather than the start+size convention
+    # used for the spatial axes in pixel mode (-p).
+    cmd = ["mSubCube", "-p"]
+    if d3_constraint is not None:
+        cmd += ["-D3", d3_constraint]  # Spectral channel range (1-indexed, inclusive)
+    cmd += [
         str(input_path),
         str(output_path),
         str(x_start),  # xStartPixel
