@@ -5,7 +5,8 @@ Test script for Montage mSubCube functionality.
 This script tests the mSubCube C process from the Montage package,
 which creates a cutout from a FITS image file. The same percentage and
 position are applied to the spatial axes (NAXIS1, NAXIS2) and, when
-present, the spectral axis (NAXIS3) via mSubCube's -D3 flag.
+present, the detected spectral axis (from CTYPEi/NAXISi) via mSubCube's
+matching -Di flag.
 
 Usage:
     python test_montage.py <input_file> <output_file> <percentage> [--position {start,middle,end}]
@@ -18,6 +19,28 @@ import time
 from pathlib import Path
 
 from astropy.io import fits
+
+
+def _find_spectral_axis_index(header: fits.Header) -> int | None:
+    """Return the 1-based spectral axis index from FITS CTYPE keywords, if any."""
+    naxis = int(header.get("NAXIS", 0) or 0)
+    spectral_tokens = {
+        "FREQ",
+        "VRAD",
+        "VOPT",
+        "VELO",
+        "AWAV",
+        "WAVE",
+        "WAVN",
+        "ENER",
+        "BETA",
+    }
+
+    for axis_idx in range(1, naxis + 1):
+        ctype = str(header.get(f"CTYPE{axis_idx}", "")).upper()
+        if any(token in ctype for token in spectral_tokens):
+            return axis_idx
+    return None
 
 
 def test_montage_subcube(
@@ -69,11 +92,15 @@ def test_montage_subcube(
     with fits.open(input_path, memmap=True) as hdul:
         header = hdul[0].header
         # Get the dimensions from the header
-        # NAXIS1 is the x-dimension, NAXIS2 is the y-dimension
-        # NAXIS3 is the spectral (frequency) dimension, present only in cubes
+        # NAXIS1 and NAXIS2 are used for the spatial pixel cutout in mSubCube -p mode.
         naxis1 = header.get("NAXIS1")
         naxis2 = header.get("NAXIS2")
-        naxis3 = header.get("NAXIS3")
+        spectral_axis_index = _find_spectral_axis_index(header)
+        spectral_axis_size = (
+            header.get(f"NAXIS{spectral_axis_index}")
+            if spectral_axis_index is not None
+            else None
+        )
 
     if naxis1 is None or naxis2 is None:
         raise ValueError(
@@ -84,7 +111,7 @@ def test_montage_subcube(
     # The percentage is applied to the total volume/area of the cube/image,
     # not to each dimension independently.
     num_axes = 2  # NAXIS1 and NAXIS2 always present
-    if naxis3 is not None:
+    if spectral_axis_size is not None:
         num_axes = 3
 
     # Calculate uniform scale factor across all axes.
@@ -96,9 +123,16 @@ def test_montage_subcube(
     cutout_x = int(scale_factor * naxis1)
     cutout_y = int(scale_factor * naxis2)
 
-    naxis3_info = f" x {naxis3} channels" if naxis3 is not None else ""
-    print(f"FITS file dimensions: {naxis1} x {naxis2} pixels{naxis3_info}")
-    print(f"Cutout percentage: {percentage}% of total {'volume' if naxis3 is not None else 'area'}")
+    spectral_info = (
+        f" x {spectral_axis_size} channels (axis {spectral_axis_index})"
+        if spectral_axis_size is not None
+        else ""
+    )
+    print(f"FITS file dimensions: {naxis1} x {naxis2} pixels{spectral_info}")
+    print(
+        f"Cutout percentage: {percentage}% of total "
+        f"{'volume' if spectral_axis_size is not None else 'area'}"
+    )
     print(f"Cutout dimensions: {cutout_x} x {cutout_y} pixels")
     print(f"Cutout position: {position}")
     print(f"Testing mSubCube with input: {input_file}")
@@ -116,30 +150,37 @@ def test_montage_subcube(
 
     print(f"Cutout starts at: ({x_start}, {y_start})")
 
-    # Calculate spectral (frequency) channel range when NAXIS3 is present.
-    # mSubCube uses a different convention for the spectral axis: -D3 takes a
+    # Calculate spectral channel range when a spectral axis is detected.
+    # mSubCube uses a different convention for this axis: -Di takes a
     # 1-indexed inclusive range string (e.g. "50:200") placed before the input
     # file in the command, rather than the start+size pixel mode used spatially.
-    d3_constraint = None
-    if naxis3 is not None:
-        channel_count = max(1, int(scale_factor * naxis3))
+    spectral_constraint = None
+    if spectral_axis_size is not None:
+        channel_count = max(1, int(scale_factor * spectral_axis_size))
         if position == "start":
             freq_start = 1
         elif position == "end":
-            freq_start = naxis3 - channel_count + 1
+            freq_start = spectral_axis_size - channel_count + 1
         else:  # middle
-            freq_start = (naxis3 - channel_count) // 2 + 1
+            freq_start = (spectral_axis_size - channel_count) // 2 + 1
         freq_end = freq_start + channel_count - 1
-        d3_constraint = f"{freq_start}:{freq_end}"
-        print(f"Spectral channels: {naxis3} total, selecting {channel_count} ({d3_constraint})")
+        spectral_constraint = f"{freq_start}:{freq_end}"
+        print(
+            "Spectral channels: "
+            f"{spectral_axis_size} total on axis {spectral_axis_index}, "
+            f"selecting {channel_count} ({spectral_constraint})"
+        )
 
     # Call mSubCube to create a cutout.
-    # -D3 must appear before the input file path in the command; it uses a
-    # 1-indexed inclusive range string rather than the start+size convention
-    # used for the spatial axes in pixel mode (-p).
+    # Any -Di option must appear before the input file path in the command;
+    # it uses a 1-indexed inclusive range string rather than the start+size
+    # convention used for the spatial axes in pixel mode (-p).
     cmd = ["mSubCube", "-p"]
-    if d3_constraint is not None:
-        cmd += ["-D3", d3_constraint]  # Spectral channel range (1-indexed, inclusive)
+    if spectral_constraint is not None:
+        cmd += [
+            f"-D{spectral_axis_index}",
+            spectral_constraint,
+        ]  # Spectral range (1-indexed, inclusive)
     cmd += [
         str(input_path),
         str(output_path),
