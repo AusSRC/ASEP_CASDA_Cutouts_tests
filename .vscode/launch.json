@@ -11,9 +11,40 @@
       "python": "/app/.venv/bin/python",
       "args": [
         "s3://cutoutpublic/SB75060.fits",
-        "0.01",
+        "0.001",
         "--endpoint-url",
         "https://ingest.pawsey.org.au"
+      ],
+      "justMyCode": true
+    },
+    {
+      "name": "Debug test_astropy.py (with frequency)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "/app/src/cutouts/test_astropy.py",
+      "console": "integratedTerminal",
+      "cwd": "/app",
+      "python": "/app/.venv/bin/python",
+      "args": [
+        "s3://cutoutpublic/SB75060.fits",
+        "0.001",
+        "--endpoint-url",
+        "https://ingest.pawsey.org.au",
+        "--include-frequency"
+      ],
+      "justMyCode": true
+    },
+    {
+      "name": "Debug test_astropy.py local file",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "/app/src/cutouts/test_astropy.py",
+      "console": "integratedTerminal",
+      "cwd": "/app",
+      "python": "/app/.venv/bin/python",
+      "args": [
+        "data/RACS-MID1_2124+28_25arcsec.fits",
+        "0.01"
       ],
       "justMyCode": true
     }

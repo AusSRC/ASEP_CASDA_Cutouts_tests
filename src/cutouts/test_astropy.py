@@ -15,6 +15,8 @@ Usage:
 import argparse
 import sys
 import time
+from pathlib import Path
+from urllib.parse import urlparse
 
 import numpy as np
 from astropy.io import fits
@@ -30,6 +32,12 @@ def build_fsspec_kwargs(endpoint_url: str | None = None) -> dict:
     """Build fsspec kwargs for remote URL access."""
     fsspec = FssSpec(True, {"endpoint_url": endpoint_url}) if endpoint_url else FssSpec(True)
     return fsspec.__dict__
+
+
+def is_remote_source(source: str) -> bool:
+    """Return True when source looks like a URL/object-storage path."""
+    parsed = urlparse(source)
+    return bool(parsed.scheme and parsed.scheme != "file")
 
 
 
@@ -48,7 +56,12 @@ def get_axis_ranges(length: int, scale_factor: float, position: str) -> tuple[in
     return start, end, size
 
 
-def build_cutout_slices(shape: tuple[int, ...], percentage: float, position: str):
+def build_cutout_slices(
+    shape: tuple[int, ...],
+    percentage: float,
+    position: str,
+    include_frequency: bool,
+):
     """Build numpy slices and human-readable FITS-style axis ranges."""
     ndim = len(shape)
     if ndim < 2:
@@ -57,7 +70,9 @@ def build_cutout_slices(shape: tuple[int, ...], percentage: float, position: str
     if not 0 < percentage <= 100:
         raise ValueError(f"Percentage must be between 0 and 100, got {percentage}")
 
-    num_cutout_axes = 2 if ndim == 2 else 3
+    num_cutout_axes = 2
+    if include_frequency and ndim >= 3:
+        num_cutout_axes = 3
     scale_factor = (percentage / 100.0) ** (1.0 / num_cutout_axes)
 
     slices = [slice(None)] * ndim
@@ -72,7 +87,7 @@ def build_cutout_slices(shape: tuple[int, ...], percentage: float, position: str
     axis_ranges["spatial_y"] = (y_start, y_end, y_size)
     axis_ranges["spatial_x"] = (x_start, x_end, x_size)
 
-    if ndim >= 3:
+    if include_frequency and ndim >= 3:
         spectral_length = shape[0]
         spectral_start, spectral_end, spectral_size = get_axis_ranges(
             spectral_length, scale_factor, position
@@ -95,43 +110,65 @@ def format_stats(data: np.ndarray) -> str:
 
 
 def run_astropy_cutout(
-    url: str,
+    source: str,
     percentage: float,
     position: str = "start",
     endpoint_url: str | None = None,
+    include_frequency: bool = False,
 ) -> int:
-    """Fetch a FITS cutout from remote storage using Astropy."""
+    """Fetch a FITS cutout from local file or remote storage using Astropy."""
     position = position.lower()
     if position not in {"start", "middle", "end"}:
         raise ValueError(
             f"Position must be one of 'start', 'middle', or 'end', got '{position}'"
         )
 
-    fsspec_kwargs = build_fsspec_kwargs(endpoint_url)
+    remote_source = is_remote_source(source)
+    fsspec_kwargs = build_fsspec_kwargs(endpoint_url) if remote_source else None
 
-    print(f"Opening FITS URL: {url}")
+    print(f"Opening FITS {'URL' if remote_source else 'file'}: {source}")
     overall_start = time.time()
 
-    with fits.open(
-        url,
-        use_fsspec=True,
-        lazy_load_hdus=True,
-        fsspec_kwargs=fsspec_kwargs,
-    ) as hdul:
+    open_kwargs: dict = {}
+    source_arg: str | Path = source
+    if remote_source:
+        open_kwargs = {
+            "use_fsspec": True,
+            "lazy_load_hdus": True,
+            "fsspec_kwargs": fsspec_kwargs,
+        }
+    else:
+        local_path = Path(source)
+        if not local_path.exists():
+            raise FileNotFoundError(f"Local FITS file not found: {source}")
+        source_arg = local_path
+        open_kwargs = {
+            "memmap": True,
+            "lazy_load_hdus": True
+        }
+
+    with fits.open(source_arg, **open_kwargs) as hdul:
         hdu = hdul[0]
         shape = hdu.shape
 
         if shape is None:
             raise ValueError("Could not determine FITS data shape from the primary HDU.")
 
-        slices, axis_ranges, scale_factor = build_cutout_slices(shape, percentage, position)
+        slices, axis_ranges, scale_factor = build_cutout_slices(
+            shape,
+            percentage,
+            position,
+            include_frequency,
+        )
 
         print(f"Original shape: {shape}")
-        print(
-            f"Cutout percentage: {percentage}% of total {'volume' if len(shape) >= 3 else 'area'}"
+        cut_mode = (
+            "volume" if include_frequency and len(shape) >= 3 else "spatial area"
         )
+        print(f"Cutout percentage: {percentage}% of total {cut_mode}")
         print(f"Scale factor per cut axis: {scale_factor:.6f}")
         print(f"Position: {position}")
+        print(f"Include frequency axis: {'yes' if include_frequency else 'no'}")
 
         spectral = axis_ranges.get("spectral")
         if spectral is not None:
@@ -171,9 +208,15 @@ def run_astropy_cutout(
 def main() -> int:
     """Parse arguments and run the Astropy cutout test."""
     parser = argparse.ArgumentParser(
-        description="Test Astropy remote FITS cutouts using a URL and cutout percentage"
+        description=(
+            "Test Astropy FITS cutouts using either a local file path or a remote/object "
+            "storage URL"
+        )
     )
-    parser.add_argument("url", help="Remote FITS URL to read from")
+    parser.add_argument(
+        "source",
+        help="Local FITS file path or remote/object-storage FITS URL to read from",
+    )
     parser.add_argument(
         "percentage",
         type=float,
@@ -190,15 +233,21 @@ def main() -> int:
         default=None,
         help="Optional S3-compatible endpoint URL (for example https://ingest.pawsey.org.au)",
     )
+    parser.add_argument(
+        "--include-frequency",
+        action="store_true",
+        help="Include spectral/frequency axis in cutout for 3D+ FITS cubes",
+    )
 
     args = parser.parse_args()
 
     try:
         return run_astropy_cutout(
-            url=args.url,
+            source=args.source,
             percentage=args.percentage,
             position=args.position,
             endpoint_url=args.endpoint_url,
+            include_frequency=args.include_frequency,
         )
     except Exception as error:
         print(f"Error: {error}", file=sys.stderr)
