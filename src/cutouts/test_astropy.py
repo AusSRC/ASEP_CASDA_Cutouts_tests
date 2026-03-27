@@ -8,14 +8,18 @@ same percentage and position are applied to the spatial axes and, when present,
 the leading spectral axis.
 
 Usage:
-    python test_astropy.py <url> <percentage> [--position {start,middle,end}]
-        [--endpoint-url ENDPOINT_URL] [--no-anon]
+    python test_astropy.py <source> <percentage> [--position {start,middle,end}]
+        [--endpoint-url ENDPOINT_URL] [--include-frequency]
+        [--output OUTPUT] [--chunk-size CHUNK_SIZE] [--overwrite-output]
+        [--fsspec-block-size FSSPEC_BLOCK_SIZE]
+        [--fsspec-cache-type {bytes,readahead,none,mmap}]
 """
 
 import argparse
 import sys
 import time
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from urllib.parse import urlparse
 
 import numpy as np
@@ -26,12 +30,24 @@ from dataclasses import dataclass
 class FssSpec:
     anon: bool = True
     client_kwargs: dict[str, str] | None = None
+    block_size: int | None = None
+    cache_type: str | None = None
 
 
-def build_fsspec_kwargs(endpoint_url: str | None = None) -> dict:
+def build_fsspec_kwargs(
+    endpoint_url: str | None = None,
+    block_size: int | None = None,
+    cache_type: str | None = None,
+) -> dict:
     """Build fsspec kwargs for remote URL access."""
-    fsspec = FssSpec(True, {"endpoint_url": endpoint_url}) if endpoint_url else FssSpec(True)
-    return fsspec.__dict__
+    client_kwargs = {"endpoint_url": endpoint_url} if endpoint_url else None
+    fsspec = FssSpec(
+        anon=True,
+        client_kwargs=client_kwargs,
+        block_size=block_size,
+        cache_type=cache_type,
+    )
+    return {key: value for key, value in fsspec.__dict__.items() if value is not None}
 
 
 def is_remote_source(source: str) -> bool:
@@ -98,6 +114,155 @@ def build_cutout_slices(
     return tuple(slices), axis_ranges, scale_factor
 
 
+def get_cutout_shape(shape: tuple[int, ...], slices: tuple[slice, ...]) -> tuple[int, ...]:
+    """Return output cutout shape implied by slices."""
+    cutout_shape: list[int] = []
+    for axis, axis_slice in enumerate(slices):
+        start, stop, step = axis_slice.indices(shape[axis])
+        if step != 1:
+            raise ValueError("Only unit-step slices are supported")
+        cutout_shape.append(max(0, stop - start))
+    return tuple(cutout_shape)
+
+
+def choose_stream_axis(cutout_shape: tuple[int, ...]) -> int:
+    """Choose a chunk axis that preserves right-most axis contiguity.
+
+    We avoid chunking along the right-most axis because it is usually contiguous
+    in FITS row-major layout and therefore fastest to read in larger spans.
+    """
+    if len(cutout_shape) < 2:
+        return 0
+
+    for axis in range(0, len(cutout_shape) - 1):
+        if cutout_shape[axis] > 1:
+            return axis
+    return 0
+
+
+def build_chunk_pairs(
+    source_shape: tuple[int, ...],
+    source_slices: tuple[slice, ...],
+    chunk_axis: int,
+    chunk_size: int,
+):
+    """Yield (source_chunk_slices, output_chunk_slices) pairs."""
+    base_start, base_stop, base_step = source_slices[chunk_axis].indices(source_shape[chunk_axis])
+    if base_step != 1:
+        raise ValueError("Only unit-step slices are supported")
+
+    full_len = max(0, base_stop - base_start)
+    if full_len == 0:
+        return
+
+    step = max(1, chunk_size)
+    for offset in range(0, full_len, step):
+        chunk_start = base_start + offset
+        chunk_stop = min(base_start + offset + step, base_stop)
+        chunk_len = chunk_stop - chunk_start
+
+        src_chunk = list(source_slices)
+        src_chunk[chunk_axis] = slice(chunk_start, chunk_stop)
+
+        out_chunk = [slice(None)] * len(source_shape)
+        out_chunk[chunk_axis] = slice(offset, offset + chunk_len)
+
+        yield tuple(src_chunk), tuple(out_chunk)
+
+
+def update_header_for_cutout(
+    header: fits.Header,
+    source_slices: tuple[slice, ...],
+    source_shape: tuple[int, ...],
+    cutout_shape: tuple[int, ...],
+) -> fits.Header:
+    """Update NAXIS/CRPIX keywords for the cutout coordinates."""
+    out_header = header.copy()
+    ndim = len(source_shape)
+
+    out_header["NAXIS"] = ndim
+    for axis in range(ndim):
+        fits_axis = ndim - axis
+        out_header[f"NAXIS{fits_axis}"] = cutout_shape[axis]
+
+        start, _, _ = source_slices[axis].indices(source_shape[axis])
+        crpix_key = f"CRPIX{fits_axis}"
+        if crpix_key in out_header:
+            out_header[crpix_key] = out_header[crpix_key] - start
+
+    return out_header
+
+
+def stream_cutout_to_fits(
+    hdu: fits.PrimaryHDU,
+    source_slices: tuple[slice, ...],
+    output_path: Path,
+    chunk_size: int,
+    overwrite: bool,
+) -> tuple[tuple[int, ...], np.dtype, float, str]:
+    """Read cutout section-by-section and write it to a FITS file on disk."""
+    source_shape = hdu.shape
+    if source_shape is None:
+        raise ValueError("Could not determine FITS data shape from the primary HDU.")
+
+    cutout_shape = get_cutout_shape(source_shape, source_slices)
+    if any(length <= 0 for length in cutout_shape):
+        raise RuntimeError("Cutout produced an empty result.")
+
+    stream_axis = choose_stream_axis(cutout_shape)
+    chunk_iter = build_chunk_pairs(source_shape, source_slices, stream_axis, chunk_size)
+    first_pair = next(chunk_iter, None)
+    if first_pair is None:
+        raise RuntimeError("Cutout produced an empty result.")
+
+    first_src, first_out = first_pair
+    first_chunk = np.asarray(hdu.section[first_src])
+    if first_chunk.size == 0:
+        raise RuntimeError("Cutout produced an empty result.")
+
+    min_value = np.nanmin(first_chunk)
+    max_value = np.nanmax(first_chunk)
+    dtype = first_chunk.dtype
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    if output_path.exists() and not overwrite:
+        raise FileExistsError(f"Output file exists and overwrite is disabled: {output_path}")
+
+    temp_handle = NamedTemporaryFile(
+        prefix=f"{output_path.stem}.",
+        suffix=".cutout.tmp",
+        dir=output_path.parent,
+        delete=False,
+    )
+    temp_path = Path(temp_handle.name)
+    temp_handle.close()
+
+    output_memmap = np.memmap(temp_path, mode="w+", dtype=dtype, shape=cutout_shape)
+    output_memmap[first_out] = first_chunk
+
+    for src_chunk, out_chunk in chunk_iter:
+        chunk_data = np.asarray(hdu.section[src_chunk])
+        if chunk_data.size == 0:
+            continue
+
+        output_memmap[out_chunk] = chunk_data
+        min_value = min(min_value, np.nanmin(chunk_data))
+        max_value = max(max_value, np.nanmax(chunk_data))
+
+    output_memmap.flush()
+
+    header = update_header_for_cutout(hdu.header, source_slices, source_shape, cutout_shape)
+    fits.writeto(output_path, data=output_memmap, header=header, overwrite=overwrite)
+
+    del output_memmap
+    temp_path.unlink(missing_ok=True)
+
+    total_bytes = int(np.prod(cutout_shape, dtype=np.int64)) * np.dtype(dtype).itemsize
+    total_mb = total_bytes / (1024 * 1024)
+    stats = f"Data range: min={min_value}, max={max_value}"
+    return cutout_shape, dtype, total_mb, stats
+
+
 def format_stats(data: np.ndarray) -> str:
     """Return a compact min/max summary for the fetched cutout."""
     try:
@@ -115,6 +280,11 @@ def run_astropy_cutout(
     position: str = "start",
     endpoint_url: str | None = None,
     include_frequency: bool = False,
+    output_path: str | None = None,
+    chunk_size: int = 16,
+    overwrite_output: bool = False,
+    fsspec_block_size: int | None = None,
+    fsspec_cache_type: str | None = None,
 ) -> int:
     """Fetch a FITS cutout from local file or remote storage using Astropy."""
     position = position.lower()
@@ -124,7 +294,15 @@ def run_astropy_cutout(
         )
 
     remote_source = is_remote_source(source)
-    fsspec_kwargs = build_fsspec_kwargs(endpoint_url) if remote_source else None
+    fsspec_kwargs = (
+        build_fsspec_kwargs(
+            endpoint_url=endpoint_url,
+            block_size=fsspec_block_size,
+            cache_type=fsspec_cache_type,
+        )
+        if remote_source
+        else None
+    )
 
     print(f"Opening FITS {'URL' if remote_source else 'file'}: {source}")
     overall_start = time.time()
@@ -185,22 +363,36 @@ def run_astropy_cutout(
             f"X={spatial_x[0]}:{spatial_x[1]} ({spatial_x[2]} pixels)"
         )
 
-        data = np.asarray(hdu.section[slices])
+        if output_path:
+            print(f"Streaming cutout to FITS: {output_path}")
+            print(f"Chunk size along streamed axis: {chunk_size}")
+            result_shape, result_dtype, size_mb, stats = stream_cutout_to_fits(
+                hdu=hdu,
+                source_slices=slices,
+                output_path=Path(output_path),
+                chunk_size=chunk_size,
+                overwrite=overwrite_output,
+            )
+        else:
+            data = np.asarray(hdu.section[slices])
+            if data.size == 0:
+                raise RuntimeError("Cutout produced an empty result.")
+
+            result_shape = data.shape
+            result_dtype = data.dtype
+            size_mb = data.nbytes / (1024 * 1024)
+            stats = format_stats(data)
 
     elapsed_time = time.time() - overall_start
-    size_mb = data.nbytes / (1024 * 1024)
     throughput = size_mb / elapsed_time if elapsed_time > 0 else float("inf")
-
-    if data.size == 0:
-        raise RuntimeError("Cutout produced an empty result.")
 
     print("Cutout fetched successfully!")
     print(f"Elapsed time: {elapsed_time:.3f} seconds ({elapsed_time / 60:.3f} minutes)")
-    print(f"Result shape: {data.shape}")
-    print(f"Result dtype: {data.dtype}")
+    print(f"Result shape: {result_shape}")
+    print(f"Result dtype: {result_dtype}")
     print(f"Result size: {size_mb:.3f} MB")
     print(f"Throughput: {throughput:.3f} MB/s")
-    print(format_stats(data))
+    print(stats)
 
     return 0
 
@@ -238,6 +430,34 @@ def main() -> int:
         action="store_true",
         help="Include spectral/frequency axis in cutout for 3D+ FITS cubes",
     )
+    parser.add_argument(
+        "--output",
+        default=None,
+        help="Optional output FITS path; when set, writes cutout section-by-section to disk",
+    )
+    parser.add_argument(
+        "--chunk-size",
+        type=int,
+        default=16,
+        help="Chunk size along streamed axis when using --output (default: 16)",
+    )
+    parser.add_argument(
+        "--overwrite-output",
+        action="store_true",
+        help="Overwrite existing output file when used with --output",
+    )
+    parser.add_argument(
+        "--fsspec-block-size",
+        type=int,
+        default=None,
+        help="Optional fsspec block_size for remote reads (for example 1000000)",
+    )
+    parser.add_argument(
+        "--fsspec-cache-type",
+        default=None,
+        choices=["bytes", "readahead", "none", "mmap"],
+        help="Optional fsspec cache_type for remote reads",
+    )
 
     args = parser.parse_args()
 
@@ -248,6 +468,11 @@ def main() -> int:
             position=args.position,
             endpoint_url=args.endpoint_url,
             include_frequency=args.include_frequency,
+            output_path=args.output,
+            chunk_size=args.chunk_size,
+            overwrite_output=args.overwrite_output,
+            fsspec_block_size=args.fsspec_block_size,
+            fsspec_cache_type=args.fsspec_cache_type,
         )
     except Exception as error:
         print(f"Error: {error}", file=sys.stderr)
