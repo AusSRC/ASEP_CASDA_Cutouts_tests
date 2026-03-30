@@ -1,0 +1,3 @@
+[submodule "external/objstore"]
+	path = external/objstore
+	url = https://github.com/AusSRC/Objectstore.git

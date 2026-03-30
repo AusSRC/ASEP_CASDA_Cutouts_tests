@@ -50,6 +50,10 @@ COPY pyproject.toml poetry.lock /app/
 # Install Python dependencies with Poetry
 RUN cd /app && poetry install --no-cache --no-root
 
+# Copy external tool repositories (for example, git submodules under external/).
+# Keeping these in the image allows tests to run even without a bind mount.
+COPY external /app/external
+
 # Copy python scripts from repo
 COPY src/cutouts /app/cutouts
 
