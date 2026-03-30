@@ -1,7 +1,8 @@
 {
   "python.defaultInterpreterPath": "/app/.venv/bin/python",
   "python.analysis.extraPaths": [
-    "/app/src"
+    "${workspaceFolder}/src",
+    "${workspaceFolder}/external/objstore"
   ],
   "python.terminal.activateEnvironment": true
 }

@@ -47,6 +47,80 @@
         "0.01"
       ],
       "justMyCode": true
+    },
+    {
+      "name": "Debug test_objstore.py (prompt URL)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "/app/src/cutouts/test_objstore.py",
+      "console": "integratedTerminal",
+      "cwd": "/app",
+      "python": "/app/.venv/bin/python",
+      "env": {
+        "PYTHONPATH": "/app/external/objstore${pathSeparator}${env:PYTHONPATH}"
+      },
+      "args": [
+        "${input:objstoreUrl}",
+        "${input:objstorePercentage}",
+        "--position",
+        "${input:objstorePosition}",
+        "--num-threads",
+        "${input:objstoreThreads}"
+      ],
+      "justMyCode": true
+    },
+    {
+      "name": "Debug test_objstore.py (include frequency)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "/app/src/cutouts/test_objstore.py",
+      "console": "integratedTerminal",
+      "cwd": "/app",
+      "python": "/app/.venv/bin/python",
+      "env": {
+        "PYTHONPATH": "/app/external/objstore${pathSeparator}${env:PYTHONPATH}"
+      },
+      "args": [
+        "${input:objstoreUrl}",
+        "${input:objstorePercentage}",
+        "--position",
+        "${input:objstorePosition}",
+        "--include-frequency",
+        "--num-threads",
+        "${input:objstoreThreads}"
+      ],
+      "justMyCode": true
+    }
+  ],
+  "inputs": [
+    {
+      "id": "objstoreUrl",
+      "type": "promptString",
+      "description": "Presigned ObjStore FITS URL",
+      "default": "https://"
+    },
+    {
+      "id": "objstorePercentage",
+      "type": "promptString",
+      "description": "Cutout percentage (0-100)",
+      "default": "0.1"
+    },
+    {
+      "id": "objstorePosition",
+      "type": "pickString",
+      "description": "Cutout position",
+      "options": [
+        "start",
+        "middle",
+        "end"
+      ],
+      "default": "start"
+    },
+    {
+      "id": "objstoreThreads",
+      "type": "promptString",
+      "description": "Number of threads",
+      "default": "1"
     }
   ]
 }

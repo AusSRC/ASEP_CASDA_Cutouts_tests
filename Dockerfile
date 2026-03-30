@@ -60,6 +60,9 @@ COPY src/cutouts /app/cutouts
 # Use Poetry's virtualenv Python by default and keep Montage in PATH
 ENV PATH="/app/.venv/bin:/montage/bin:/root/.local/bin:$PATH"
 
+# Add external/objstore to PYTHONPATH so imports work without sys.path manipulation
+ENV PYTHONPATH="/app/external/objstore:$PYTHONPATH"
+
 WORKDIR /app
 
 # Default to an interactive shell
