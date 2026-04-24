@@ -125,21 +125,36 @@ def run_objstore_cutout(
     )
     data_fetch_elapsed = time.time() - data_fetch_start
 
+    # ObjStore returns a flat 1D array; reshape into cutout dimensions for clarity.
+    expected_elements = x_size * y_size * z_size
+    if data.size != expected_elements:
+        raise RuntimeError(
+            "Unexpected number of elements returned from ObjStore: "
+            f"got {data.size}, expected {expected_elements} "
+            f"for (z={z_size}, y={y_size}, x={x_size})"
+        )
+
+    if z_size > 1:
+        shaped_data = data.reshape((z_size, y_size, x_size))
+    else:
+        shaped_data = data.reshape((y_size, x_size))
+
     elapsed_time = time.time() - overall_start
 
     # Report results
-    size_mb = data.nbytes / (1024 * 1024)
+    size_mb = shaped_data.nbytes / (1024 * 1024)
     throughput = size_mb / data_fetch_elapsed if data_fetch_elapsed > 0 else float("inf")
 
-    if data.size == 0:
+    if shaped_data.size == 0:
         raise RuntimeError("Cutout produced an empty result.")
 
     print("Cutout fetched successfully!")
     print(f"Header fetch time: {header_fetch_elapsed:.3f} seconds")
     print(f"Data fetch time: {data_fetch_elapsed:.3f} seconds ({data_fetch_elapsed / 60:.3f} minutes)")
     print(f"Total elapsed time: {elapsed_time:.3f} seconds ({elapsed_time / 60:.3f} minutes)")
-    print(f"Result shape: {data.shape}")
-    print(f"Result dtype: {data.dtype}")
+    print(f"Raw result shape: {data.shape}")
+    print(f"Reshaped result shape: {shaped_data.shape}")
+    print(f"Result dtype: {shaped_data.dtype}")
     print(f"Result size: {size_mb:.3f} MB")
     print(f"Throughput: {throughput:.3f} MB/s")
 
