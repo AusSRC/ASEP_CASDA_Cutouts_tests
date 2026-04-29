@@ -113,7 +113,9 @@ def compute_cutout_plan(infile: str, percent: float, position: str) -> CutoutPla
 
     open_kwargs: dict[str, object] = {"lazy_load_hdus": True}
     if is_remote_path(infile):
-        open_kwargs.update({"use_fsspec": True, "fsspec_kwargs": FssSpec(True).__dict__, "cache": False})
+        scheme = urlparse(infile).scheme.lower()
+        fsspec_kwargs: dict[str, object] = FssSpec(True).__dict__ if scheme == "s3" else {}
+        open_kwargs.update({"use_fsspec": True, "fsspec_kwargs": fsspec_kwargs, "cache": False})
     else:
         open_kwargs.update({"memmap": True})
 
