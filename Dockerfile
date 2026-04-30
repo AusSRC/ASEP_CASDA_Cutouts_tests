@@ -27,6 +27,7 @@ RUN apt-get update \
        python3 \
        python3-pip \
        pipx \
+       git \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 

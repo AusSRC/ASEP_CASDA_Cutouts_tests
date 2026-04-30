@@ -10,7 +10,7 @@ astrocut = "^1.2.0"
 spectral-cube = "^0.6.7"
 astropy = "^7.2.0"
 s3fs = "^2025.3.2"
-cutout-fits = "^0.1.2"
+cutout-fits = {git = "https://github.com/cweiss95/cutout-fits.git", rev = "b51806c2fb538564dc4661a748442cf06e86e165"}
 
 [tool.poetry.group.dev.dependencies]
 notebook = "^7.5.3"

@@ -1134,15 +1134,13 @@ test-randomorder = ["pytest-randomly"]
 
 [[package]]
 name = "cutout-fits"
-version = "0.1.2"
+version = "0.1.dev59+gb51806c2f"
 description = "A package to produce cutouts of (remote) FITS files."
 optional = false
 python-versions = ">=3.9"
 groups = ["main"]
-files = [
-    {file = "cutout_fits-0.1.2-py3-none-any.whl", hash = "sha256:92fdafe83f2d07f38de810b1c605b52782d5b52bdc32c0c11145645c94727d97"},
-    {file = "cutout_fits-0.1.2.tar.gz", hash = "sha256:46ff40113380b9d305d60282ce2090ffc690f5f035134f59edc81555f5ca4f14"},
-]
+files = []
+develop = false
 
 [package.dependencies]
 astropy = "*"
@@ -1156,6 +1154,12 @@ s3fs = "*"
 dev = ["pytest (>=6)", "pytest-cov (>=3)"]
 docs = ["furo (>=2023.8.17)", "myst-parser (>=0.13)", "sphinx (>=7.0)", "sphinx-autoapi", "sphinx-autodoc-typehints", "sphinx-copybutton"]
 test = ["pytest (>=6)", "pytest-cov (>=3)"]
+
+[package.source]
+type = "git"
+url = "https://github.com/cweiss95/cutout-fits.git"
+reference = "b51806c2fb538564dc4661a748442cf06e86e165"
+resolved_reference = "b51806c2fb538564dc4661a748442cf06e86e165"
 
 [[package]]
 name = "dask"
@@ -4565,4 +4569,4 @@ type = ["pytest-mypy"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11"
-content-hash = "2096f082a77a85b472951a1c06fa99b7f1fd3b27bafe3556c9ed109f0fcd379a"
+content-hash = "24aaf711e7465e32a8459d0e3ccf9adbeb135ab216e9f9e29f0ca3ecfd5c3ee2"
