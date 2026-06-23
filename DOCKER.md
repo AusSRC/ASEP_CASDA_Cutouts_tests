@@ -1,32 +1,86 @@
-# Docker image for Montage C tool
+# Docker Usage
 
-This image builds and installs the **Montage C command-line tool** from the source repository at https://github.com/d-r-scott/Montage using a multi-stage build approach.
+This repository builds a multi-tool container for FITS cutout benchmarking. The image includes:
 
-## Build
+- Montage C binaries (built from source)
+- Python 3 + Poetry environment
+- Python dependencies from `pyproject.toml`
+- ObjStore helper code from `external/objstore`
+- Cutout scripts from `src/cutouts`
 
-```bash
-docker build -t montage-image .
-```
-
-## Run
-
-Interactive shell with Montage tools available:
+## Build The Image
 
 ```bash
-docker run --rm -it montage-image
-# Inside container you can run: montage -h
+docker build -t cutouts-image .
 ```
 
-Or run a specific Montage command directly:
+## Run An Interactive Container
 
 ```bash
-docker run --rm montage-image mAdd -h
+docker run --rm -it \
+	-v "$PWD":/workspace \
+	cutouts-image
 ```
 
-## Image Optimization
+Inside the container you can run:
 
-The Dockerfile uses a **multi-stage build**:
-1. **Builder stage**: Installs `gcc`, `make`, and build dependencies; clones and compiles Montage
-2. **Runtime stage**: Copies only the compiled binaries; excludes `gcc`, `make`, and other build tools
+```bash
+which mSubCube
+poetry --version
+python --version
+```
 
-This keeps the final image lean and portable.
+## Run Tools Directly
+
+### Montage (mSubCube)
+
+```bash
+docker run --rm -v "$PWD":/workspace cutouts-image \
+	python /app/cutouts/test_montage.py \
+	/workspace/data/RACS-MID1_2124+28_25arcsec.fits \
+	/workspace/data/out_montage.fits \
+	10 --position middle
+```
+
+### Astropy cutout streaming
+
+```bash
+docker run --rm -v "$PWD":/workspace cutouts-image \
+	python /app/cutouts/test_astropy.py \
+	/workspace/data/RACS-MID1_2124+28_25arcsec.fits \
+	10 --position middle \
+	--output /workspace/data/out_astropy.fits
+```
+
+### cutout-fits CLI wrapper
+
+```bash
+docker run --rm -v "$PWD":/workspace cutouts-image \
+	python /app/cutouts/test_cutout_fits.py \
+	/workspace/data/RACS-MID1_2124+28_25arcsec.fits \
+	/workspace/data/out_cutoutfits.fits \
+	10 --position middle
+```
+
+### ObjStore presigned URL workflow
+
+```bash
+docker run --rm -v "$PWD":/workspace cutouts-image \
+	python /app/cutouts/test_objstore.py \
+	"<presigned_fits_url>" 10 /workspace/data/out_objstore.fits \
+	--position middle --include-frequency
+```
+
+## Notes
+
+- Montage binaries are in `/montage/bin` and included in `PATH`.
+- Poetry virtualenv is at `/app/.venv`.
+- `PYTHONPATH` includes `/app/external/objstore` so ObjStore imports work in scripts.
+- For remote object-store access with S3-compatible backends, pass endpoint/URL options to the relevant script.
+
+## Why Multi-Stage Build
+
+The Dockerfile uses multi-stage build to keep runtime lean:
+
+1. Builder stage compiles Montage with build dependencies.
+2. Runtime stage copies built binaries and installs only runtime packages.
