@@ -33,6 +33,8 @@ class FssSpec:
 
 @dataclass(frozen=True)
 class AxisWindow:
+    """Half-open pixel interval [start, stop) along one axis."""
+
     start: int
     stop: int
 
@@ -43,9 +45,17 @@ class AxisWindow:
 
 @dataclass(frozen=True)
 class CutoutPlan:
+    """Computed values needed to call cutout-fits.
+
+    Spatial center/radius are sky parameters for the CLI. Pixel windows/scales are
+    retained for diagnostics and achieved-percentage reporting.
+    """
+
     ra_deg: float
     dec_deg: float
     radius_arcmin: float
+    x_center_pix: float
+    y_center_pix: float
     freq_start_hz: float
     freq_end_hz: float
     x_window: AxisWindow
@@ -86,6 +96,8 @@ def parse_args() -> argparse.Namespace:
 
 
 def make_window(total: int, frac: float, position: str) -> AxisWindow:
+    """Build a positioned integer window from a fractional axis size."""
+
     width = max(1, min(total, int(round(total * frac))))
 
     if position == "start":
@@ -105,10 +117,17 @@ def is_remote_path(path: str) -> bool:
 
 
 def compute_cutout_plan(infile: str, percent: float, position: str) -> CutoutPlan:
+    """Translate percentage+position into sky center/radius and freq bounds.
+
+    `percent` is a volume target over x, y, and frequency. `position` controls
+    where the cutout is placed on each axis: start, middle, or end.
+    """
+
     if percent <= 0.0 or percent > 100.0:
         raise ValueError("percent must be in the range (0, 100]")
 
     volume_frac = percent / 100.0
+    # Use one per-axis factor so x*y*f approximately matches the target volume.
     axis_frac = volume_frac ** (1.0 / 3.0)
 
     open_kwargs: dict[str, object] = {"lazy_load_hdus": True}
@@ -145,18 +164,49 @@ def compute_cutout_plan(infile: str, percent: float, position: str) -> CutoutPla
         y_window = make_window(ny, axis_frac, position)
         f_window = make_window(nfreq, axis_frac, position)
 
-        x_center = (x_window.start + x_window.stop - 1) / 2.0
-        y_center = (y_window.start + y_window.stop - 1) / 2.0
-
-        ra_deg, dec_deg = celestial.pixel_to_world_values(x_center, y_center)
-
         scales_deg_per_pix = proj_plane_pixel_scales(celestial)
         x_scale_arcmin = float(scales_deg_per_pix[0] * 60.0)
         y_scale_arcmin = float(scales_deg_per_pix[1] * 60.0)
         mean_scale_arcmin = (abs(x_scale_arcmin) + abs(y_scale_arcmin)) / 2.0
+        if mean_scale_arcmin <= 0.0:
+            raise ValueError("Invalid celestial pixel scale; cannot compute radius")
 
+        # cutout-fits accepts one angular radius. Use a square with equivalent
+        # area to the requested x/y pixel rectangle.
         spatial_width_pix = math.sqrt(float(x_window.width) * float(y_window.width))
         radius_arcmin = 0.5 * spatial_width_pix * mean_scale_arcmin
+
+        x_scale_abs = abs(x_scale_arcmin)
+        y_scale_abs = abs(y_scale_arcmin)
+        if x_scale_abs <= 0.0 or y_scale_abs <= 0.0:
+            raise ValueError("Invalid celestial pixel scale; cannot compute bounded center")
+
+        x_half_side_pix = radius_arcmin / x_scale_abs
+        y_half_side_pix = radius_arcmin / y_scale_abs
+
+        # Feasible center range that keeps the square fully inside image bounds.
+        x_min_center = x_half_side_pix
+        x_max_center = (nx - 1) - x_half_side_pix
+        y_min_center = y_half_side_pix
+        y_max_center = (ny - 1) - y_half_side_pix
+
+        if x_min_center > x_max_center or y_min_center > y_max_center:
+            raise ValueError(
+                "Requested percent is too large for square RA/DEC/radius cutout within input bounds"
+            )
+
+        # Select one center directly from the feasible range.
+        if position == "start":
+            x_center = x_min_center
+            y_center = y_min_center
+        elif position == "middle":
+            x_center = (x_min_center + x_max_center) / 2.0
+            y_center = (y_min_center + y_max_center) / 2.0
+        else:
+            x_center = x_max_center
+            y_center = y_max_center
+
+        ra_deg, dec_deg = celestial.pixel_to_world_values(x_center, y_center)
 
         freq_start_hz = float(spectral.array_index_to_world_values(f_window.start))
         freq_end_idx = max(f_window.start, f_window.stop - 1)
@@ -166,6 +216,8 @@ def compute_cutout_plan(infile: str, percent: float, position: str) -> CutoutPla
         ra_deg=float(ra_deg),
         dec_deg=float(dec_deg),
         radius_arcmin=float(radius_arcmin),
+        x_center_pix=float(x_center),
+        y_center_pix=float(y_center),
         freq_start_hz=freq_start_hz,
         freq_end_hz=freq_end_hz,
         x_window=x_window,
@@ -239,6 +291,11 @@ def main() -> int:
         f"{achieved_fraction:.6f}"
     )
     print(f"Computed sky center: RA={plan.ra_deg:.10f} deg DEC={plan.dec_deg:.10f} deg")
+    print(
+        "Selected pixel center: "
+        f"x={plan.x_center_pix:.6f} "
+        f"y={plan.y_center_pix:.6f}"
+    )
     print(
         "Pixel scales: "
         f"x={plan.x_scale_arcmin:.8f} arcmin/pix "
