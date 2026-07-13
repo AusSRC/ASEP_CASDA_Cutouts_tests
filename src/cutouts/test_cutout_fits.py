@@ -26,6 +26,9 @@ from astropy.wcs import WCS
 from astropy.wcs.utils import proj_plane_pixel_scales
 
 
+EDGE_MARGIN_PIX = 1
+
+
 @dataclass(frozen=True)
 class FssSpec:
     anon: bool = True
@@ -95,17 +98,27 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def make_window(total: int, frac: float, position: str) -> AxisWindow:
-    """Build a positioned integer window from a fractional axis size."""
+def make_window(total: int, frac: float, position: str, edge_margin: int = 0) -> AxisWindow:
+    """Build a positioned integer window from a fractional axis size.
 
-    width = max(1, min(total, int(round(total * frac))))
+    The returned window is kept at least `edge_margin` pixels away from both
+    ends of the axis.
+    """
+
+    max_width = total - (2 * edge_margin)
+    if max_width < 1:
+        raise ValueError(
+            f"Axis length {total} is too small for edge margin {edge_margin}"
+        )
+
+    width = max(1, min(max_width, int(round(total * frac))))
 
     if position == "start":
-        start = 0
+        start = edge_margin
     elif position == "middle":
-        start = (total - width) // 2
+        start = edge_margin + (max_width - width) // 2
     else:
-        start = total - width
+        start = total - edge_margin - width
 
     stop = start + width
     return AxisWindow(start=start, stop=stop)
@@ -160,9 +173,9 @@ def compute_cutout_plan(infile: str, percent: float, position: str) -> CutoutPla
             raise ValueError("Unable to determine spectral axis length from WCS")
         nfreq = int(spectral_shape[0])
 
-        x_window = make_window(nx, axis_frac, position)
-        y_window = make_window(ny, axis_frac, position)
-        f_window = make_window(nfreq, axis_frac, position)
+        x_window = make_window(nx, axis_frac, position, edge_margin=EDGE_MARGIN_PIX)
+        y_window = make_window(ny, axis_frac, position, edge_margin=EDGE_MARGIN_PIX)
+        f_window = make_window(nfreq, axis_frac, position, edge_margin=EDGE_MARGIN_PIX)
 
         scales_deg_per_pix = proj_plane_pixel_scales(celestial)
         x_scale_arcmin = float(scales_deg_per_pix[0] * 60.0)
@@ -184,11 +197,12 @@ def compute_cutout_plan(infile: str, percent: float, position: str) -> CutoutPla
         x_half_side_pix = radius_arcmin / x_scale_abs
         y_half_side_pix = radius_arcmin / y_scale_abs
 
-        # Feasible center range that keeps the square fully inside image bounds.
-        x_min_center = x_half_side_pix
-        x_max_center = (nx - 1) - x_half_side_pix
-        y_min_center = y_half_side_pix
-        y_max_center = (ny - 1) - y_half_side_pix
+        # Feasible center range that keeps the square inside image bounds with
+        # one-pixel clearance from each edge.
+        x_min_center = EDGE_MARGIN_PIX + x_half_side_pix
+        x_max_center = (nx - 1 - EDGE_MARGIN_PIX) - x_half_side_pix
+        y_min_center = EDGE_MARGIN_PIX + y_half_side_pix
+        y_max_center = (ny - 1 - EDGE_MARGIN_PIX) - y_half_side_pix
 
         if x_min_center > x_max_center or y_min_center > y_max_center:
             raise ValueError(
